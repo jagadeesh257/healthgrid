@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+*.db
+*.sqlite3
+.pytest_cache/
+
+# Node / Frontend
+frontend/node_modules/
+frontend/dist/
+npm-debug.log*
+
+# Environment & Secrets
+.env
+.env.local
+
+# Spark / Hadoop checkpoints & local staging
+checkpoints/
+hdfs_staging/
+*.parquet
+*.crc
+
+# IDE
+.vscode/
+.idea/
+.DS_Store

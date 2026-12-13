@@ -1,0 +1,152 @@
+services:
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.6.1
+    container_name: healthgrid-zookeeper
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+    ports:
+      - "2181:2181"
+
+  kafka:
+    image: confluentinc/cp-kafka:7.6.1
+    container_name: healthgrid-kafka
+    depends_on:
+      - zookeeper
+    ports:
+      - "9092:9092"
+      - "29092:29092"
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,PLAINTEXT_HOST://localhost:29092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: healthgrid-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-healthgrid}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-healthgrid_pass}
+      POSTGRES_DB: ${POSTGRES_DB:-healthgrid}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U healthgrid -d healthgrid"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  namenode:
+    image: bde2020/hadoop-namenode:2.0.0-hadoop3.2.1-java8
+    container_name: healthgrid-namenode
+    environment:
+      - CLUSTER_NAME=healthgrid-hdfs
+      - CORE_CONF_fs_defaultFS=hdfs://namenode:9000
+      - HDFS_CONF_dfs_webhdfs_enabled=true
+      - HDFS_CONF_dfs_permissions_enabled=false
+    ports:
+      - "9870:9870"
+      - "9000:9000"
+    volumes:
+      - hadoop_namenode:/hadoop/dfs/name
+
+  datanode:
+    image: bde2020/hadoop-datanode:2.0.0-hadoop3.2.1-java8
+    container_name: healthgrid-datanode
+    depends_on:
+      - namenode
+    environment:
+      - SERVICE_PRECONDITION=namenode:9870
+      - CORE_CONF_fs_defaultFS=hdfs://namenode:9000
+      - HDFS_CONF_dfs_webhdfs_enabled=true
+      - HDFS_CONF_dfs_permissions_enabled=false
+    volumes:
+      - hadoop_datanode:/hadoop/dfs/data
+
+  spark-master:
+    image: bitnami/spark:3.5.1
+    container_name: healthgrid-spark-master
+    environment:
+      - SPARK_MODE=master
+      - SPARK_RPC_AUTHENTICATION_ENABLED=no
+      - SPARK_RPC_ENCRYPTION_ENABLED=no
+    ports:
+      - "8080:8080"
+      - "7077:7077"
+
+  spark-worker:
+    image: bitnami/spark:3.5.1
+    container_name: healthgrid-spark-worker
+    depends_on:
+      - spark-master
+    environment:
+      - SPARK_MODE=worker
+      - SPARK_MASTER_URL=spark://spark-master:7077
+      - SPARK_WORKER_MEMORY=1G
+      - SPARK_WORKER_CORES=1
+
+  backend:
+    build:
+      context: ./backend
+    container_name: healthgrid-backend
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-healthgrid}:${POSTGRES_PASSWORD:-healthgrid_pass}@postgres:5432/${POSTGRES_DB:-healthgrid}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      HDFS_NAMENODE_URL: http://namenode:9870
+      SIMULATOR_ENABLED: ${SIMULATOR_ENABLED:-true}
+    ports:
+      - "8000:8000"
+
+  kafka-producer:
+    build:
+      context: ./streaming
+    container_name: healthgrid-kafka-producer
+    depends_on:
+      - kafka
+      - backend
+    command: ["python", "kafka_producer.py"]
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      BACKEND_API_URL: http://backend:8000
+      STREAM_INTERVAL_SEC: "2.5"
+
+  spark-streaming:
+    build:
+      context: ./streaming
+    container_name: healthgrid-spark-streaming
+    depends_on:
+      - kafka
+      - spark-master
+      - postgres
+      - namenode
+    command: ["python", "spark_streaming.py"]
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      SPARK_MASTER_URL: spark://spark-master:7077
+      DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-healthgrid}:${POSTGRES_PASSWORD:-healthgrid_pass}@postgres:5432/${POSTGRES_DB:-healthgrid}
+      HDFS_NAMENODE_URL: http://namenode:9870
+      HDFS_DEFAULT_FS: hdfs://namenode:9000
+
+  frontend:
+    build:
+      context: ./frontend
+    container_name: healthgrid-frontend
+    depends_on:
+      - backend
+    ports:
+      - "3000:80"
+
+volumes:
+  postgres_data:
+  hadoop_namenode:
+  hadoop_datanode:
