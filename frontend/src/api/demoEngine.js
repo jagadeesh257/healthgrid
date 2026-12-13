@@ -1,6 +1,5 @@
-// Client-side fallback simulation engine used ONLY when the FastAPI backend
-// is unavailable (e.g., static GitHub Pages recruiter demo). Mirrors the
-// backend severity scoring, congestion metrics, recommendation, and alert logic.
+// Client-side healthcare streaming and load-balancing engine for standalone
+// browser execution (mirrors FastAPI, Kafka, Spark Streaming, and HDFS logic).
 
 const HIGH_RISK_SYMPTOMS = new Set([
   "chest pain",
@@ -159,6 +158,7 @@ function recommendHospitals(patient, severity, hospitals) {
 
 const state = {
   initialized: false,
+  offset: 100,
   hospitals: [
     {
       id: "HOSP-METRO-01",
@@ -248,7 +248,44 @@ const state = {
   patients: [],
   alerts: [],
   archives: [],
+  streamEvents: [],
+  congestionHistory: [],
 };
+
+function pushStreamEvent(topic, summary, payload) {
+  state.offset += 1;
+  state.streamEvents.unshift({
+    id: `EVT-${state.offset}`,
+    offset: state.offset,
+    partition: state.offset % 3,
+    topic,
+    summary,
+    payload,
+    timestamp: new Date().toISOString(),
+  });
+  if (state.streamEvents.length > 40) state.streamEvents.pop();
+}
+
+function recordCongestionPoint() {
+  const avg = Number(
+    (
+      state.hospitals.reduce((acc, h) => acc + h.congestion_index, 0) /
+      Math.max(1, state.hospitals.length)
+    ).toFixed(1)
+  );
+  const avgWait = Number(
+    (
+      state.hospitals.reduce((acc, h) => acc + h.er_wait_minutes, 0) /
+      Math.max(1, state.hospitals.length)
+    ).toFixed(1)
+  );
+  state.congestionHistory.push({
+    time: new Date().toLocaleTimeString([], { hour12: false, minute: "2-digit", second: "2-digit" }),
+    congestion: avg,
+    erWait: avgWait,
+  });
+  if (state.congestionHistory.length > 18) state.congestionHistory.shift();
+}
 
 function ensureSeeded() {
   if (state.initialized) return;
@@ -258,6 +295,14 @@ function ensureSeeded() {
     ...computeCongestion(h.total_beds, h.available_beds, h.icu_total, h.icu_available, h.er_wait_minutes, h.ambulance_queue),
     updated_at: new Date().toISOString(),
   }));
+
+  for (let i = 0; i < 6; i += 1) {
+    state.congestionHistory.push({
+      time: `00:0${i}:00`,
+      congestion: Number((54 + Math.sin(i * 0.9) * 6).toFixed(1)),
+      erWait: Number((24 + Math.cos(i * 0.8) * 4).toFixed(1)),
+    });
+  }
 
   const presets = [
     { patient_code: "PT-4102", age: 68, required_specialty: "cardiac", symptoms: ["chest pain", "shortness of breath"], heart_rate: 132, spo2: 87.5, bp_systolic: 92, bp_diastolic: 58, temperature_c: 37.1, triage_level: 1, latitude: 37.7749, longitude: -122.4194 },
@@ -287,10 +332,24 @@ export const demoEngine = {
       };
     });
 
+    const sampleHosp = state.hospitals[Math.floor(Math.random() * state.hospitals.length)];
+    pushStreamEvent(
+      "hospital-metrics",
+      `${sampleHosp.id} · ${sampleHosp.congestion_index}% congestion · ${sampleHosp.available_beds} beds`,
+      {
+        hospital_id: sampleHosp.id,
+        congestion_index: sampleHosp.congestion_index,
+        icu_available: sampleHosp.icu_available,
+        er_wait_minutes: sampleHosp.er_wait_minutes,
+        status: sampleHosp.status,
+      }
+    );
+
     const specs = [
       ["cardiac", ["chest pain"], 1, 134, 88.2, 92, 58, 37.1],
       ["neuro", ["stroke symptoms"], 1, 110, 93.4, 184, 102, 36.9],
       ["respiratory", ["shortness of breath"], 2, 116, 90.1, 124, 78, 38.6],
+      ["trauma", ["severe bleeding"], 2, 124, 93.8, 94, 60, 36.8],
       ["general", ["abdominal pain"], 4, 84, 98.5, 120, 76, 37.2],
     ];
     const [spec, symptoms, esi, hr, spo2, sys, dia, temp] = specs[Math.floor(Math.random() * specs.length)];
@@ -305,9 +364,11 @@ export const demoEngine = {
       bp_diastolic: dia,
       temperature_c: temp,
       triage_level: esi,
-      latitude: 37.765,
-      longitude: -122.425,
+      latitude: Number((37.755 + Math.random() * 0.04).toFixed(4)),
+      longitude: Number((-122.445 + Math.random() * 0.045).toFixed(4)),
     });
+
+    recordCongestionPoint();
   },
 
   getHospitals() {
@@ -323,6 +384,16 @@ export const demoEngine = {
   getAlerts() {
     ensureSeeded();
     return state.alerts.slice(0, 20);
+  },
+
+  getStreamEvents() {
+    ensureSeeded();
+    return state.streamEvents;
+  },
+
+  getCongestionHistory() {
+    ensureSeeded();
+    return state.congestionHistory;
   },
 
   acknowledgeAlert(alertId, acknowledgedBy = "Operations Center") {
@@ -356,10 +427,21 @@ export const demoEngine = {
     state.patients.unshift(event);
     if (state.patients.length > 50) state.patients.pop();
 
+    pushStreamEvent(
+      "patient-arrivals",
+      `${payload.patient_code} (${severity.urgency_tier}) → ${top?.hospital_id || "Pending"}`,
+      {
+        patient_code: payload.patient_code,
+        specialty: payload.required_specialty,
+        severity_score: severity.severity_score,
+        routed_to: top?.hospital_id,
+      }
+    );
+
     let alertId = null;
     if (severity.urgency_tier === "CRITICAL" || payload.spo2 < 90) {
       alertId = `ALT-${Math.random().toString(16).slice(2, 12).toUpperCase()}`;
-      state.alerts.unshift({
+      const alertObj = {
         id: alertId,
         alert_type: "CRITICAL_PATIENT",
         severity: "CRITICAL",
@@ -370,8 +452,15 @@ export const demoEngine = {
         acknowledged: false,
         acknowledged_by: null,
         created_at: new Date().toISOString(),
-      });
+      };
+      state.alerts.unshift(alertObj);
       if (state.alerts.length > 30) state.alerts.pop();
+
+      pushStreamEvent(
+        "emergency-alerts",
+        `CRITICAL: ${payload.patient_code} dispatched to ${top?.hospital_name || "Pending"}`,
+        { alert_id: alertId, severity: severity.severity_score, spo2: payload.spo2 }
+      );
     }
 
     return {

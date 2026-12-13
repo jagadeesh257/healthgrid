@@ -59,6 +59,8 @@ export const api = {
     request("/api/storage/hdfs?limit=8", {}, () => demoEngine.getHdfsArchives()),
   flushHdfs: () =>
     request("/api/storage/hdfs/flush", { method: "POST" }, () => demoEngine.flushHdfs()),
+  getStreamEvents: () => demoEngine.getStreamEvents(),
+  getCongestionHistory: () => demoEngine.getCongestionHistory(),
 };
 
 export function createLiveSocket(onMessage, onStatusChange) {

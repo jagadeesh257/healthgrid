@@ -1,6 +1,6 @@
 import React from "react";
 
-export default function AnalyticsCharts({ hospitals, patients }) {
+export default function AnalyticsCharts({ hospitals, patients, history = [] }) {
   const tiers = ["CRITICAL", "HIGH", "MODERATE", "LOW"];
   const tierCounts = tiers.map((tier) => ({
     tier,
@@ -8,13 +8,54 @@ export default function AnalyticsCharts({ hospitals, patients }) {
   }));
   const maxCount = Math.max(1, ...tierCounts.map((t) => t.count));
 
+  // Build SVG polyline points for live network congestion trend
+  const points =
+    history.length > 1
+      ? history
+          .map((pt, idx) => {
+            const x = (idx / (history.length - 1)) * 320;
+            const y = 76 - Math.min(72, Math.max(6, (pt.congestion / 100) * 70));
+            return `${x.toFixed(1)},${y.toFixed(1)}`;
+          })
+          .join(" ")
+      : "0,40 320,40";
+
+  const areaPoints = `0,80 ${points} 320,80`;
+
   return (
     <div className="panel">
       <div className="panel-header">
         <div>
-          <h2>Real-Time Load Balance &amp; Severity Distribution</h2>
-          <p className="muted">Congestion balance across network &amp; recent triage stream</p>
+          <h2>Real-Time Load Balance &amp; Severity Analytics</h2>
+          <p className="muted">Live congestion wave, facility balance &amp; triage acuity stream</p>
         </div>
+      </div>
+
+      <div className="trend-box">
+        <div className="trend-head">
+          <span className="small muted">Network Congestion Trend (Rolling Stream)</span>
+          <span className="small mono" style={{ color: "#38bdf8" }}>
+            Latest: {history[history.length - 1]?.congestion ?? 0}% · ER Wait:{" "}
+            {history[history.length - 1]?.erWait ?? 0}m
+          </span>
+        </div>
+        <svg viewBox="0 0 320 82" className="trend-svg" preserveAspectRatio="none">
+          <defs>
+            <linearGradient id="trendGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#38bdf8" stopOpacity="0.35" />
+              <stop offset="100%" stopColor="#38bdf8" stopOpacity="0" />
+            </linearGradient>
+          </defs>
+          <polygon points={areaPoints} fill="url(#trendGrad)" />
+          <polyline
+            points={points}
+            fill="none"
+            stroke="#38bdf8"
+            strokeWidth="2.2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
       </div>
 
       <div className="charts-split">
@@ -28,7 +69,7 @@ export default function AnalyticsCharts({ hospitals, patients }) {
                 </span>
                 <div className="bar-track">
                   <div
-                    className="bar-fill"
+                    className="bar-fill animated-bar"
                     style={{
                       width: `${Math.min(100, h.congestion_index)}%`,
                       background:
@@ -56,7 +97,7 @@ export default function AnalyticsCharts({ hospitals, patients }) {
                 <span className="bar-label">{item.tier}</span>
                 <div className="bar-track">
                   <div
-                    className={`bar-fill tier-${item.tier.toLowerCase()}`}
+                    className={`bar-fill animated-bar tier-${item.tier.toLowerCase()}`}
                     style={{ width: `${(item.count / maxCount) * 100}%` }}
                   />
                 </div>

@@ -9,8 +9,8 @@
 [![HDFS](https://img.shields.io/badge/Apache%20HDFS-3.2-FFCC00)](https://hadoop.apache.org/)
 [![React](https://img.shields.io/badge/React-18-61DAFB?logo=react)](https://react.dev/)
 
-> **Live Real-Time Dashboard:** **[https://jagadeesh257.github.io/healthgrid/](https://jagadeesh257.github.io/healthgrid/)**
-> Open the live analytics dashboard directly in your browser to interact with real-time hospital congestion monitoring, smart patient triage & hospital routing, emergency alert handling, and HDFS snapshot archival. For full cluster execution, run the included Docker Compose stack (Apache Kafka, Spark Streaming, FastAPI, PostgreSQL, and Hadoop HDFS).
+> **Public Live Platform (Open to Everyone):** **[https://jagadeesh257.github.io/healthgrid/](https://jagadeesh257.github.io/healthgrid/)**
+> Open directly in any browser—no local setup required. Includes the animated **Command Center** (live regional dispatch topology, hospital congestion matrix, interactive Smart Triage & Dispatch engine, emergency alerts, and rolling congestion wave), **Kafka & Spark Stream Monitor**, and **Interactive API & HDFS Explorer**. For full distributed cluster execution, run the included Docker Compose stack (binds openly on `0.0.0.0`).
 
 **HEALTHGRID** is a real-time healthcare load balancing and emergency routing platform built with **Apache Kafka**, **Spark Structured Streaming**, **FastAPI**, **PostgreSQL**, **HDFS**, and a **React** real-time analytics dashboard.
 
