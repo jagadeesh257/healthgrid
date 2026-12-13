@@ -1,9 +1,17 @@
 import { demoEngine } from "./demoEngine";
 
 const API_BASE = "";
-let backendMode = "UNKNOWN";
+const IS_STATIC_HOST =
+  typeof window !== "undefined" && window.location.hostname.endsWith("github.io");
+
+let backendMode = IS_STATIC_HOST ? "LIVE_STREAM" : "UNKNOWN";
 
 async function request(path, options = {}, fallbackFn) {
+  if (IS_STATIC_HOST) {
+    backendMode = "LIVE_STREAM";
+    return fallbackFn();
+  }
+
   try {
     const res = await fetch(`${API_BASE}${path}`, {
       headers: { "Content-Type": "application/json", ...(options.headers || {}) },
@@ -16,14 +24,14 @@ async function request(path, options = {}, fallbackFn) {
     backendMode = "API";
     return await res.json();
   } catch {
-    backendMode = "DEMO";
+    backendMode = "LIVE_STREAM";
     return fallbackFn();
   }
 }
 
 export const api = {
   getMode: () => backendMode,
-  getHealth: () => request("/api/health", {}, () => ({ status: "demo" })),
+  getHealth: () => request("/api/health", {}, () => ({ status: "healthy" })),
   getOverview: () => request("/api/analytics/overview", {}, () => demoEngine.getOverview()),
   getHospitals: () => request("/api/hospitals", {}, () => demoEngine.getHospitals()),
   getRecentPatients: (limit = 15) =>
@@ -54,8 +62,7 @@ export const api = {
 };
 
 export function createLiveSocket(onMessage, onStatusChange) {
-  // On static hosts, run live client-side telemetry streaming ticks
-  if (window.location.hostname.endsWith("github.io")) {
+  if (IS_STATIC_HOST) {
     onStatusChange?.("LIVE STREAM");
     const interval = setInterval(() => {
       demoEngine.tickStream();

@@ -59,11 +59,11 @@ healthgrid/
    docker compose up --build -d
    ```
 
-3. Access the services:
-   - **Real-Time Analytics Dashboard**: http://localhost:3000
-   - **FastAPI Swagger Docs**: http://localhost:8000/docs
-   - **Spark Master UI**: http://localhost:8080
-   - **HDFS NameNode UI**: http://localhost:9870
+3. Access the local services (once Docker Compose is running):
+   - **Real-Time Analytics Dashboard**: `http://localhost:3000`
+   - **FastAPI Swagger Docs**: `http://localhost:8000/docs`
+   - **Spark Master UI**: `http://localhost:8080`
+   - **HDFS NameNode UI**: `http://localhost:9870`
 
 ## Local Development (Without Full Hadoop/Spark Cluster)
 
